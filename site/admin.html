@@ -106,7 +106,7 @@ td a{color:#0E5A3A;font-weight:600}
     <div class="msg" id="panel-msg" role="alert"></div>
     <div class="tablewrap">
       <table>
-        <thead><tr><th>Date</th><th>Problem</th><th>How bad</th><th>Road</th><th>Me too</th><th>Location</th><th>Contact (private)</th><th>Status</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Date</th><th>Problem</th><th>How bad</th><th>Road</th><th>Likely owner</th><th>Me too</th><th>Location</th><th>Contact (private)</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
@@ -116,6 +116,7 @@ td a{color:#0E5A3A;font-weight:600}
     <div class="bar no-print">
       <button id="rep-back">Back to reports</button>
       <label>Period <select id="rep-range"><option value="all">All time</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select></label>
+      <label>Road owner <select id="rep-owner"><option value="all">All roads</option><option value="county">La Plata County roads</option><option value="state">State highways (CDOT)</option><option value="town">City and town streets</option><option value="other">Forest, tribal, or unknown</option></select></label>
       <label><input type="checkbox" id="rep-fixed"> Include fixed</label>
       <label>Prepared by <input id="rep-by" type="text" maxlength="80" placeholder="Your name (optional)"></label>
     </div>
@@ -131,9 +132,9 @@ td a{color:#0E5A3A;font-weight:600}
 
 <script src="vendor/supabase.js"></script>
 <script src="js/config.js"></script>
-<script src="js/defects.js?v=3"></script>
+<script src="js/defects.js?v=4"></script>
 <!-- Bump ?v= when these files change, so browsers fetch the new copy instead of an old saved one. -->
-<script src="js/report.js?v=3"></script>
-<script src="js/admin.js?v=3"></script>
+<script src="js/report.js?v=4"></script>
+<script src="js/admin.js?v=4"></script>
 </body>
 </html>

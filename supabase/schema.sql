@@ -53,6 +53,10 @@ alter table public.reports add constraint reports_defect_check check (defect in 
   'sign_damaged','striping_faded','signal_out','brush_sightline',
   'guardrail','bridge_concern','other'));
 
+-- When a report was marked fixed. Set automatically (see the trigger below);
+-- nobody can set it by hand.
+alter table public.reports add column if not exists fixed_at timestamptz;
+
 -- "Me too" confirmations: how many other people say they've seen the same problem.
 alter table public.reports add column if not exists confirmations integer not null default 0 check (confirmations >= 0);
 
@@ -88,7 +92,7 @@ grant execute on function public.is_admin() to anon, authenticated;
 -- ---------- admin access (signed-in admins only) ----------
 -- Admins can read every column except the hashed IP address.
 
-grant select (id, created_at, lat, lng, defect, severity, road_name, status, hidden, confirmations) on public.reports to authenticated;
+grant select (id, created_at, lat, lng, defect, severity, road_name, status, hidden, confirmations, fixed_at) on public.reports to authenticated;
 grant update (status, hidden) on public.reports to authenticated;
 grant delete on public.reports to authenticated;
 grant select on public.report_contacts to authenticated;
@@ -102,16 +106,39 @@ create policy admin_delete_reports on public.reports for delete to authenticated
 drop policy if exists admin_read_contacts on public.report_contacts;
 create policy admin_read_contacts on public.report_contacts for select to authenticated using (public.is_admin());
 
+-- ---------- record when a report is marked fixed ----------
+-- Marking a report Fixed stamps fixed_at with the time; changing it back to
+-- Reported or Under review clears it.
+
+create or replace function public.rw_set_fixed_at()
+returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if new.status = 'fixed' and old.status is distinct from 'fixed' then
+    new.fixed_at := now();
+  elsif new.status <> 'fixed' then
+    new.fixed_at := null;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.rw_set_fixed_at() from public, anon, authenticated;
+
+drop trigger if exists reports_set_fixed_at on public.reports;
+create trigger reports_set_fixed_at before update of status on public.reports
+  for each row execute function public.rw_set_fixed_at();
+
 -- ---------- public function: list visible reports ----------
 
--- Dropped first because its list of columns grew (confirmations), which
+-- Dropped first because its list of columns grew (confirmations, fixed_at), which
 -- "create or replace" can't change.
 drop function if exists public.public_reports();
 create function public.public_reports()
 returns table (id uuid, created_at timestamptz, lat double precision, lng double precision,
-               defect text, severity text, road_name text, status text, confirmations integer)
+               defect text, severity text, road_name text, status text, confirmations integer,
+               fixed_at timestamptz)
 language sql stable security definer set search_path = public as $$
-  select r.id, r.created_at, r.lat, r.lng, r.defect, r.severity, r.road_name, r.status, r.confirmations
+  select r.id, r.created_at, r.lat, r.lng, r.defect, r.severity, r.road_name, r.status, r.confirmations, r.fixed_at
   from public.reports r
   where r.hidden = false
   order by r.created_at desc

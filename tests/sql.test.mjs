@@ -100,6 +100,20 @@ await throws("admin cannot change the count", () => asRole("authenticated", admi
 const many = (await q("insert into public.reports(lat,lng,defect,severity) select 37.2,-107.9,'pothole','minor' from generate_series(1,21) returning id")).rows.map(r => r.id);
 for (let i = 0; i < 20; i++) await confirm("6.6.6.6", many[i]);
 await throws("me too: 21st confirmation in 10 minutes is rate limited", () => confirm("6.6.6.6", many[20]), "rate_limit");
+// 9 fixed date: set automatically when marked fixed, cleared if reopened, never set by hand
+const fixedAt = async (rid) => (await q("select fixed_at from public.reports where id=$1", [rid])).rows[0].fixed_at;
+const target = many[0];
+ok("fixed date empty before fixing", (await fixedAt(target)) === null);
+await asRole("authenticated", admin, "{}", async () => { await q("update public.reports set status='fixed' where id=$1", [target]); });
+ok("marking fixed records the date", (await fixedAt(target)) !== null);
+const pubFixed = await asRole("anon","",hdr,async()=>(await q("select fixed_at from public.public_reports() where id=$1", [target])).rows[0]);
+ok("public list shows the fixed date", pubFixed && pubFixed.fixed_at !== null);
+await asRole("authenticated", admin, "{}", async () => { await q("update public.reports set hidden=false where id=$1", [target]); });
+ok("other edits keep the fixed date", (await fixedAt(target)) !== null);
+await asRole("authenticated", admin, "{}", async () => { await q("update public.reports set status='reviewed' where id=$1", [target]); });
+ok("reopening clears the fixed date", (await fixedAt(target)) === null);
+await throws("admin cannot set the fixed date by hand", () => asRole("authenticated", admin, "{}", () => q("update public.reports set fixed_at=now() where id=$1", [target])), "permission denied");
+await throws("anon cannot call the fixed-date function", () => asRole("anon","",hdr,()=>q("select public.rw_set_fixed_at()")), "");
 await asRole("authenticated", admin, "{}", async () => { await q("delete from public.reports where id=$1", [okPhone]); });
 const leftConf = await q("select count(*)::int n from public.report_confirmations where report_id=$1", [okPhone]);
 ok("deleting a report removes its confirmations", leftConf.rows[0].n === 0);

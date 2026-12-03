@@ -56,6 +56,31 @@ check("most-confirmed dangerous report listed first", s.list[0].id === 4);
 check("confirmations totalled", s.confirmations === 3);
 check("email shows seen-by count", txt.includes("seen by 4 people") && txt.includes('3 "me too"s'));
 
+// road owner guesses
+const own = (n, la, lo) => RW.owner(n, la, lo).id;
+check("owner: CR road is county", own("East Animas Road (CR 250)", 37.33, -107.83) === "county" && own("County Road 234", 37.2, -107.8) === "county");
+check("owner: US and CO highways are state", own("US 550", 37.5, -107.8) === "state" && own("CO 172", 37.198, -107.784) === "state" && own("US Highway 160", 37.2, -107.7) === "state");
+check("owner: unnamed street in Durango is city", own("Main Avenue", 37.275, -107.88) === "city");
+check("owner: street in Bayfield is that town", RW.owner("Mill Street", 37.229, -107.6).label === "Town of Bayfield");
+check("owner: forest and BIA roads", own("FS 682", 37.5, -108.1) === "forest" && own("BIA 311", 37.05, -107.7) === "tribal");
+check("owner: other named rural road is not sure", own("Elk Point Road", 37.4, -107.95) === "unknown");
+check("owner: no road name is not sure", own(null, 37.4, -107.95) === "unknown");
+check("owner: CR wins over town limits", own("CR 203", 37.27, -107.88) === "county");
+
+s = RW.countyReport.summarize(rows, { range: "all", includeFixed: false, owner: "county", now });
+check("owner filter: county roads only", s.total === 2 && s.list.every((r) => r.road_name === "CR 250"));
+s = RW.countyReport.summarize(rows, { range: "all", includeFixed: false, owner: "state", now });
+check("owner filter: state highways only", s.total === 1 && s.list[0].road_name === "US 550");
+s = RW.countyReport.summarize(rows, { range: "all", includeFixed: false, owner: "other", now });
+check("owner filter: unknown goes to other", s.total === 1 && s.list[0].road_name === null);
+check("owner filter named in period text", RW.countyReport.emailText(s).includes("Forest, tribal, or unknown"));
+s = RW.countyReport.summarize(rows, { range: "all", includeFixed: false, now });
+check("owner breakdown counts", s.byOwner.find((x) => x.label === "La Plata County").count === 2);
+
+const fixedRows = rows.map((r) => r.id === 5 ? { ...r, fixed_at: new Date(new Date(r.created_at).getTime() + 2 * 86400000).toISOString() } : r);
+s = RW.countyReport.summarize(fixedRows, { range: "all", includeFixed: true, now });
+check("average days to fix", Math.round(s.avgFixDays) === 2);
+
 const empty = RW.countyReport.summarize([], { range: "7", includeFixed: false, now });
 check("empty list works", empty.total === 0 && empty.byRoad.length === 0 && empty.oldestDays === 0);
 

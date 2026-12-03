@@ -2,7 +2,7 @@
   "use strict";
   const B = RW.BOUNDS;
   const $ = function (s) { return document.querySelector(s); };
-  const VIEWS = ["sheet-home", "sheet-place", "screen-defect", "screen-severity", "screen-done"];
+  const VIEWS = ["sheet-home", "sheet-place", "screen-defect", "screen-dup", "screen-severity", "screen-done"];
 
   let map, layer, view = "sheet-home";
   let reports = [];
@@ -45,14 +45,19 @@
   }
 
   // ---------- pins ----------
+  const FIXED_COLOR = "#2E7D32";
   function pinIcon(sevId, status) {
     const s = RW.severity(sevId);
-    const inner = s.shape === "circle"
+    const fixed = status === "fixed";
+    const color = fixed ? FIXED_COLOR : s.color;
+    const inner = fixed
+      ? '<path d="M8.6 10.2 L11 12.6 L15.6 7.8" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
+      : s.shape === "circle"
       ? '<circle cx="12" cy="10" r="3.2" fill="#fff"/>'
       : s.shape === "triangle"
         ? '<path d="M12 6.6 L15.7 12.8 H8.3 Z" fill="#fff"/>'
         : '<path d="M12 6.2 L15.5 10 L12 13.8 L8.5 10 Z" fill="#fff"/>';
-    const svg = '<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C7.6 2 4 5.5 4 9.9 4 15.5 12 22 12 22s8-6.5 8-12.1C20 5.5 16.4 2 12 2z" fill="' + s.color + '" stroke="#fff" stroke-width="1.5"/>' + inner + "</svg>";
+    const svg = '<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C7.6 2 4 5.5 4 9.9 4 15.5 12 22 12 22s8-6.5 8-12.1C20 5.5 16.4 2 12 2z" fill="' + color + '" stroke="#fff" stroke-width="1.5"/>' + inner + "</svg>";
     return L.divIcon({
       className: "rw-pin" + (status === "fixed" ? " fixed" : ""),
       html: svg, iconSize: [34, 34], iconAnchor: [17, 32], popupAnchor: [0, -28]
@@ -81,8 +86,10 @@
       ["How bad", sev.label],
       ["Status", RW.STATUS_LABEL[r.status] || "Reported"],
       ["Near", r.road_name || "Road not identified"],
+      ["Likely owner", RW.owner(r.road_name, r.lat, r.lng).label],
       ["Reported", fmtDate(r.created_at)]
     ];
+    if (r.status === "fixed" && r.fixed_at) rows.push(["Fixed", fmtDate(r.fixed_at) + " (" + daysText(daysBetween(r.created_at, r.fixed_at)) + " after it was reported)"]);
     rows.forEach(function (p) {
       const row = el("div", "row");
       row.appendChild(document.createTextNode(p[0] + ": "));
@@ -140,9 +147,36 @@
       })
       .addTo(layer);
   }
+  function daysBetween(a, b) { return Math.max(0, (new Date(b) - new Date(a)) / 86400000); }
+  function daysText(d) {
+    if (d < 1) return "less than a day";
+    const n = Math.round(d);
+    return n === 1 ? "1 day" : n + " days";
+  }
+  // Scoreboard: how many reported, how many fixed, and how fast.
+  function scoreboard(list) {
+    const fixed = list.filter(function (r) { return r.status === "fixed"; });
+    const timed = fixed.filter(function (r) { return r.fixed_at; });
+    const avg = timed.length ? timed.reduce(function (t, r) { return t + daysBetween(r.created_at, r.fixed_at); }, 0) / timed.length : null;
+    return { total: list.length, fixed: fixed.length, avgDays: avg };
+  }
   function renderCount() {
     const n = reports.length;
     $("#count").textContent = n === 1 ? "1 report on the map." : n + " reports on the map.";
+    const box = $("#stats");
+    if (!box) return;
+    const s = scoreboard(reports);
+    box.textContent = "";
+    box.hidden = s.total === 0;
+    function item(num, label, cls) {
+      const it = el("span", "st" + (cls ? " " + cls : ""));
+      it.appendChild(el("b", null, num));
+      it.appendChild(document.createTextNode(" " + label));
+      box.appendChild(it);
+    }
+    item(String(s.total), "reported");
+    item(String(s.fixed), "fixed", "ok");
+    if (s.avgDays != null) item(daysText(s.avgDays).replace("less than a day", "< 1 day"), "average time to fix");
   }
   async function loadReports() {
     try {
@@ -259,7 +293,11 @@
         draft.road = label;
         line.textContent = "";
         line.appendChild(document.createTextNode(label ? "Nearest road: " : "No named road found nearby. You can still report."));
-        if (label) line.appendChild(el("b", null, label));
+        if (label) {
+          line.appendChild(el("b", null, label));
+          const own = RW.owner(label, c.lat, c.lng);
+          if (own.id !== "unknown") line.appendChild(document.createTextNode(" · " + own.short));
+        }
       } catch (e) {
         if (seq !== lookupSeq) return;
         line.textContent = "Couldn't look up the road name. You can still report.";
@@ -284,13 +322,73 @@
           $("#sev-defect").textContent = d.label;
           renderSeverity();
           $("#submit-msg").textContent = "";
-          show("screen-severity");
+          const dup = findDuplicate(draft.lat, draft.lng, d.id);
+          if (dup) showDuplicate(dup.report, dup.meters);
+          else show("screen-severity");
         });
         grid.appendChild(b);
       });
       root.appendChild(grid);
     });
   }
+  // ---------- duplicate warning ----------
+  // The same problem, not fixed, within this distance counts as a possible duplicate.
+  const DUP_METERS = 100;
+  let dupReport = null;
+  function metersBetween(lat1, lng1, lat2, lng2) {
+    return pointSegMeters(lat1, lng1, { lat: lat2, lon: lng2 }, { lat: lat2, lon: lng2 });
+  }
+  function findDuplicate(lat, lng, defect) {
+    if (lat == null || lng == null) return null;
+    let best = null;
+    reports.forEach(function (r) {
+      if (r.defect !== defect || r.status === "fixed" || typeof r.lat !== "number") return;
+      const m = metersBetween(lat, lng, r.lat, r.lng);
+      if (m <= DUP_METERS && (!best || m < best.meters)) best = { report: r, meters: m };
+    });
+    return best;
+  }
+  function showDuplicate(r, meters) {
+    dupReport = r;
+    const m = Math.max(5, Math.round(meters / 5) * 5);
+    $("#dup-text").textContent = "A “" + RW.defectLabel(r.defect) + "” was already reported about " + m + " m from your pin" +
+      (r.road_name ? ", near " + r.road_name : "") + ".";
+    $("#dup-meta").textContent = RW.severity(r.severity).label + " · reported " + fmtDate(r.created_at) + " · seen by " + peopleText(r);
+    $("#dup-msg").textContent = "";
+    const same = $("#btn-dup-same");
+    same.disabled = false; same.textContent = "Same problem: Me too"; same.hidden = false;
+    if (idList(MINE).indexOf(r.id) !== -1) { same.hidden = true; $("#dup-msg").textContent = "You reported this one already."; }
+    else if (idList(CONFIRMED).indexOf(r.id) !== -1) { same.hidden = true; $("#dup-msg").textContent = "You already said you've seen this one. Thanks!"; }
+    show("screen-dup");
+  }
+  async function confirmDuplicate() {
+    const r = dupReport;
+    if (!r) return;
+    const btn = $("#btn-dup-same");
+    btn.disabled = true; btn.textContent = "Sending…"; $("#dup-msg").textContent = "";
+    try {
+      r.confirmations = await RW.data.confirm(r.id);
+      rememberId(CONFIRMED, r.id);
+      refreshMarkers();
+      $("#done-title").textContent = "Thanks, you've been counted";
+      $("#done-lead").textContent = "We added your “me too” to the existing report instead of a new pin. It's now seen by " + peopleText(r) + ".";
+      $("#d-defect").textContent = RW.defectLabel(r.defect);
+      $("#d-sev").textContent = RW.severity(r.severity).label;
+      $("#d-road").textContent = r.road_name || "Road not identified";
+      show("screen-done");
+    } catch (e) {
+      $("#dup-msg").textContent = e.message || "Couldn't send that. Please try again.";
+      btn.disabled = false; btn.textContent = "Same problem: Me too";
+      if (/already counted|no longer on the map|marked fixed/.test($("#dup-msg").textContent)) btn.hidden = true;
+    }
+  }
+  // Rebuild pins so popups show the latest counts.
+  function refreshMarkers() {
+    layer.clearLayers();
+    reports.forEach(addMarker);
+    renderCount();
+  }
+
   function renderSeverity() {
     const root = $("#sev-list");
     root.textContent = "";
@@ -349,6 +447,7 @@
       });
       rememberId(MINE, row.id);
       reports.push(row); addMarker(row); renderCount();
+      $("#done-title").textContent = "Thanks, report received";
       $("#d-defect").textContent = RW.defectLabel(draft.defect);
       $("#d-sev").textContent = RW.severity(draft.sev).label;
       $("#d-road").textContent = draft.road || "Road not identified";
@@ -442,6 +541,11 @@
       n.innerHTML = RW.shapeSvg(s.shape, s.color, 16); // constant markup, no user data
       n.appendChild(document.createTextNode(s.label.replace(" right now", "")));
     });
+    const lf = $("#lg-fixed");
+    if (lf) {
+      lf.innerHTML = '<svg width="16" height="16" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="11" fill="' + FIXED_COLOR + '"/><path d="M9 14.5 L12.5 18 L19 10.5" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'; // constant markup
+      lf.appendChild(document.createTextNode("Fixed"));
+    }
 
     buildDefectList();
     $("#btn-report").addEventListener("click", function () { show("sheet-place"); updatePlace(); });
@@ -449,6 +553,9 @@
     $("#btn-confirm").addEventListener("click", function () { if (!$("#btn-confirm").disabled) show("screen-defect"); });
     $("#back-to-place").addEventListener("click", function () { show("sheet-place"); updatePlace(); });
     $("#back-to-defect").addEventListener("click", function () { show("screen-defect"); });
+    $("#back-from-dup").addEventListener("click", function () { show("screen-defect"); });
+    $("#btn-dup-same").addEventListener("click", confirmDuplicate);
+    $("#btn-dup-new").addEventListener("click", function () { show("screen-severity"); });
     $("#btn-submit").addEventListener("click", submit);
     $("#btn-another").addEventListener("click", function () { draft.defect = null; draft.sev = null; show("sheet-place"); updatePlace(); });
     $("#btn-home").addEventListener("click", function () { show("sheet-home"); });

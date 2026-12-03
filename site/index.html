@@ -7,7 +7,7 @@
 <title>RoadWatch La Plata</title>
 <meta name="description" content="Report road problems in La Plata County, Colorado, and see what neighbors have already reported.">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="css/style.css?v=3">
+<link rel="stylesheet" href="css/style.css?v=4">
 </head>
 <body>
 
@@ -32,8 +32,9 @@
   <div class="sheet-more" id="sheet-more-1"><div>
     <p>Tap a pin to see what has already been reported, so we don't double up. It takes about 30 seconds to add a new one. No account needed.</p>
     <div class="legend" aria-label="Pin shapes">
-      <span id="lg-minor"></span><span id="lg-moderate"></span><span id="lg-dangerous"></span>
+      <span id="lg-minor"></span><span id="lg-moderate"></span><span id="lg-dangerous"></span><span id="lg-fixed"></span>
     </div>
+    <div id="stats" class="stats" aria-label="Scoreboard" hidden></div>
   </div></div>
   <button id="btn-report" class="btn btn-primary">Report a problem</button>
   <div class="sheet-more" id="sheet-more-2"><div>
@@ -67,6 +68,26 @@
   <div class="screen-body" id="defect-list"></div>
 </section>
 
+<section id="screen-dup" class="screen" hidden aria-label="Already reported?">
+  <div class="screen-head">
+    <button class="btn-back" id="back-from-dup">Back</button>
+    <div class="step">Already reported?</div>
+    <h2>This may already be on the map</h2>
+  </div>
+  <div class="screen-body">
+    <div class="dup-card">
+      <p id="dup-text"></p>
+      <div class="dup-meta" id="dup-meta"></div>
+    </div>
+    <p class="small">If it's the same problem, tap Me too. One report with many "me too"s tells the road crew more than lots of separate pins.</p>
+  </div>
+  <div class="foot"><div class="foot-inner dup-actions">
+    <p id="dup-msg" role="alert"></p>
+    <button id="btn-dup-same" class="btn btn-primary">Same problem: Me too</button>
+    <button id="btn-dup-new" class="btn btn-secondary">No, it's a different problem</button>
+  </div></div>
+</section>
+
 <section id="screen-severity" class="screen" hidden aria-label="Choose how bad it is">
   <div class="screen-head">
     <button class="btn-back" id="back-to-defect">Back</button>
@@ -95,7 +116,7 @@
 <section id="screen-done" class="screen" hidden aria-label="Report received">
   <div class="inner">
     <svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true"><circle cx="44" cy="44" r="40" fill="#0E5A3A"/><path d="M26 45 L39 58 L63 32" stroke="#fff" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    <h2>Thanks, report received</h2>
+    <h2 id="done-title">Thanks, report received</h2>
     <p class="lead" id="done-lead">Your report is now on the map for everyone to see.</p>
     <div class="summary">
       <div>Problem: <b id="d-defect"></b></div>
@@ -111,9 +132,9 @@
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/config.js"></script>
-<script src="js/defects.js?v=3"></script>
+<script src="js/defects.js?v=4"></script>
 <script src="js/data.js?v=3"></script>
 <!-- Bump ?v= when style.css, data.js or app.js change, so browsers fetch the new copy instead of an old saved one. -->
-<script src="js/app.js?v=3"></script>
+<script src="js/app.js?v=4"></script>
 </body>
 </html>
