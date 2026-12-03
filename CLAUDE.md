@@ -11,7 +11,8 @@ Tagline: "Spot it. Pin it. Report it." It is a community project, **not** run by
 - **Reporting is anonymous by default.** Optional name + email/phone can be added; it is **private** (admins only), never shown on the map.
 - **Free to run**: OpenStreetMap tiles via Leaflet, Overpass for nearest road name (falls back to OSM's Nominatim reverse geocoder after 4 s, max 1 request/s, road must be within ~150 m), Supabase free plan for data, static hosting on GitHub Pages.
 - Three-step flow: place pin → pick problem → pick severity (minor / moderate / dangerous right now).
-- **"Me too"** on an existing pin instead of a duplicate report. "Seen by" = original reporter + confirmations.
+- **"Me too"** on an existing pin instead of a duplicate report. "Seen by" = original reporter + confirmations. A duplicate warning (same problem, not fixed, within 100 m) offers Me too before the severity step; "different problem" continues normally.
+- **"Likely owner"** is only a guess (road name: US/CO/SH → state, CR → county, FS → forest, BIA → tribal; otherwise rough town boxes for Durango/Bayfield/Ignacio; else "Not sure (may be private)"). It is computed in the browser, not stored, and always labelled "likely".
 - County reports are generated in the admin page and **sent by Jake himself**. Nothing is emailed or forwarded automatically.
 
 ## Where it lives
@@ -24,12 +25,12 @@ Tagline: "Spot it. Pin it. Report it." It is a community project, **not** run by
 ## Layout
 
 - `site/` the whole website (static, no build step)
-  - `index.html`, `css/style.css`, `js/app.js`: public map and report flow, pin popups with the Me too button, and the home panel that slides down (handle tap/drag; also on map drag; hidden while a popup is open)
-  - `js/defects.js`: defect list (22 problems in 6 groups), severity levels, county bounding box. **Defect and severity ids must match the checks in `supabase/schema.sql`.**
+  - `index.html`, `css/style.css`, `js/app.js`: public map and report flow, pin popups with the Me too button and likely owner, fixed pins in green, the scoreboard (reported / fixed / average days to fix), the duplicate-warning screen, and the home panel that slides down (handle tap/drag; also on map drag; hidden while a popup is open)
+  - `js/defects.js`: defect list (22 problems in 6 groups), severity levels, county bounding box, road owners (`RW.OWNERS`, `RW.TOWNS` boxes, `RW.owner()`, `RW.OWNER_GROUPS`). **Defect and severity ids must match the checks in `supabase/schema.sql`.**
   - `js/data.js`: data layer. Live mode uses Supabase RPCs; with `js/config.js` empty it runs a demo mode backed by localStorage.
   - `js/config.js`: Supabase URL + anon key (public by design). Never put a service_role key here.
   - `admin.html`, `js/admin.js`: admin page (Supabase Auth email/password; must be listed in `admins` table)
-  - `js/report.js`: County report on the admin page (printable / Save as PDF, plus a copyable email summary). Never includes contact details or hidden reports.
+  - `js/report.js`: County report on the admin page (printable / Save as PDF, plus a copyable email summary). Has a road-owner filter and a "Likely owner" column. Never includes contact details or hidden reports.
   - `vendor/`: Leaflet 1.9.4 and supabase-js UMD, vendored so there's no CDN dependency
 - `supabase/schema.sql`: tables, row-level security, and functions. Re-runnable.
 - `tests/`: `sql.test.mjs` (rules tested in PGlite with stubbed Supabase roles; also checks the site and database defect lists match), `report.test.mjs` (County report logic), `ui_test.py` and `admin_test.py` (Playwright; tiles blocked, Overpass and Supabase mocked)
@@ -37,9 +38,10 @@ Tagline: "Spot it. Pin it. Report it." It is a community project, **not** run by
 
 ## Security model (keep it this way)
 
-- `anon` has no table privileges. It can only call `public_reports()` (visible rows, safe columns incl. `confirmations`), `submit_report(...)` (validates, rate-limits, writes report + optional contact), and `confirm_report(id)` ("Me too").
+- `anon` has no table privileges. It can only call `public_reports()` (visible rows, safe columns incl. `confirmations` and `fixed_at`), `submit_report(...)` (validates, rate-limits, writes report + optional contact), and `confirm_report(id)` ("Me too").
 - `report_contacts` is readable only by admins (`is_admin()` checks the `admins` table).
 - Admins can update only `status` and `hidden`, and can delete. They can't read `ip_hash`.
+- `fixed_at` is set only by the `reports_set_fixed_at` trigger (`rw_set_fixed_at()`, no execute for anyone): stamped when status becomes fixed, cleared when it changes back. Reports fixed before Dec 3, 2026 have no date; they count as fixed but not in the average.
 - Rate limits live in `submit_report`: 5 per IP hash per 10 min, 300 global per 10 min.
 - `confirm_report`: once per IP hash per report (`report_confirmations` table, no access for anyone but the function), not on hidden/fixed reports or your own (same IP hash), 20 per IP hash and 1000 global per 10 min. The count is `reports.confirmations`; admins can read it but not change it.
 - In the browser, user-supplied text (road names from OSM, contact info) is always set with `textContent`, never `innerHTML`.
@@ -54,10 +56,9 @@ Tagline: "Spot it. Pin it. Report it." It is a community project, **not** run by
 ## Later (from the project roadmap, not built yet)
 
 - Forward reports to the county/CDOT (the county's form asks for road name, location, issue, contact). Jake must approve before anything is sent automatically.
-- Jurisdiction label (county road vs city street vs state highway).
-- Filters, heatmap, duplicate warning ("Me too" is built).
+- Map filters, heatmap. (Me too, duplicate warning, scoreboard and likely-owner label are built.)
 - Photos: private by default, admin review before anything is public, strip metadata.
-- Exact county boundary instead of the bounding box; a different tile provider if traffic grows.
+- Exact county boundary instead of the bounding box, and real city/town limits instead of the rough boxes; a different tile provider if traffic grows.
 
 ## Working with Jake
 
