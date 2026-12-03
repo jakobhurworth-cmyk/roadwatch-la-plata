@@ -14,7 +14,7 @@
   function msg(t) { $("#panel-msg").textContent = t || ""; }
 
   function showOnly(id) {
-    ["setup", "login", "panel"].forEach(function (x) { $("#" + x).hidden = x !== id; });
+    ["setup", "login", "panel", "report"].forEach(function (x) { $("#" + x).hidden = x !== id; });
     $("#btn-signout").hidden = id !== "panel";
   }
 
@@ -138,6 +138,7 @@
     $("#btn-signout").addEventListener("click", async function () { await client.auth.signOut(); checkSession(); });
     $("#btn-refresh").addEventListener("click", load);
     $("#btn-csv").addEventListener("click", copyCsv);
+    $("#btn-report").addEventListener("click", function () { RW.countyReport.open(rows); });
     $("#f-status").addEventListener("change", render);
     $("#f-hidden").addEventListener("change", render);
     checkSession();

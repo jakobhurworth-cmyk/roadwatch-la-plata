@@ -5,9 +5,10 @@
   "description": "Community map for reporting road problems in La Plata County, Colorado.",
   "scripts": {
     "test:sql": "node tests/sql.test.mjs",
+    "test:report": "node tests/report.test.mjs",
     "test:ui": "python3 tests/ui_test.py",
     "test:admin": "python3 tests/admin_test.py",
-    "test": "npm run test:sql && npm run test:ui && npm run test:admin",
+    "test": "npm run test:sql && npm run test:report && npm run test:ui && npm run test:admin",
     "serve": "python3 -m http.server 8000 --directory site"
   },
   "devDependencies": {
