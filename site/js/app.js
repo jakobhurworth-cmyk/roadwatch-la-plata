@@ -118,9 +118,33 @@
     let label = name && ref && name !== ref ? name + " (" + ref + ")" : (name || ref);
     return label ? label.slice(0, 80) : null;
   }
+  // Abort when either the outer signal fires or `ms` passes.
+  function withTimeout(signal, ms) {
+    const c = new AbortController();
+    const t = setTimeout(function () { c.abort(); }, ms);
+    if (signal) {
+      if (signal.aborted) c.abort();
+      else signal.addEventListener("abort", function () { c.abort(); }, { once: true });
+    }
+    return { signal: c.signal, done: function () { clearTimeout(t); } };
+  }
+  // Try Overpass first (nearest named road within 80 m). The free Overpass
+  // server is often overloaded, so if it fails, ask OpenStreetMap's Nominatim
+  // service instead.
   async function lookupRoad(lat, lng, signal) {
+    try {
+      return await lookupOverpass(lat, lng, signal);
+    } catch (e) {
+      if (signal && signal.aborted) throw e;
+      return await lookupNominatim(lat, lng, signal);
+    }
+  }
+  async function lookupOverpass(lat, lng, signal) {
     const q = "[out:json][timeout:8];way(around:80," + lat.toFixed(5) + "," + lng.toFixed(5) + ")[highway];out tags geom 40;";
-    const r = await fetch("https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q), { signal: signal });
+    const t = withTimeout(signal, 4000);
+    let r;
+    try { r = await fetch("https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q), { signal: t.signal }); }
+    finally { t.done(); }
     if (!r.ok) throw new Error("overpass " + r.status);
     const j = await r.json();
     const skip = { footway: 1, path: 1, steps: 1, cycleway: 1, pedestrian: 1, bridleway: 1, corridor: 1 };
@@ -135,6 +159,27 @@
       }
     });
     return best;
+  }
+  // Nominatim's usage policy allows at most one request per second.
+  let lastNominatim = 0;
+  async function lookupNominatim(lat, lng, signal) {
+    const wait = lastNominatim + 1100 - Date.now();
+    if (wait > 0) await new Promise(function (res) { setTimeout(res, wait); });
+    if (signal && signal.aborted) throw new Error("aborted");
+    lastNominatim = Date.now();
+    const url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&layer=address" +
+      "&lat=" + encodeURIComponent(lat.toFixed(5)) + "&lon=" + encodeURIComponent(lng.toFixed(5));
+    const r = await fetch(url, { signal: signal, headers: { "Accept": "application/json" } });
+    if (!r.ok) throw new Error("nominatim " + r.status);
+    const j = await r.json();
+    const road = j && j.address && typeof j.address.road === "string" ? j.address.road.trim() : "";
+    if (!road) return null;
+    // Only trust it if the road it found is close to the pin, as with Overpass.
+    const plat = parseFloat(j.lat), plng = parseFloat(j.lon);
+    if (j.category === "highway" && isFinite(plat) && isFinite(plng)) {
+      if (pointSegMeters(lat, lng, { lat: plat, lon: plng }, { lat: plat, lon: plng }) > 150) return null;
+    }
+    return road.slice(0, 80);
   }
   function updatePlace() {
     const c = map.getCenter();
