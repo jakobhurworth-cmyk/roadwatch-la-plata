@@ -1,0 +1,68 @@
+import { PGlite } from "@electric-sql/pglite";
+import { readFileSync } from "fs";
+const db = new PGlite();
+// Stand-ins for what Supabase provides.
+await db.exec(`
+ create role anon nologin; create role authenticated nologin;
+ create schema auth;
+ create table auth.users (id uuid primary key default gen_random_uuid(), email text);
+ create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+ grant usage on schema public, auth to anon, authenticated;
+`);
+const sql = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+await db.exec(sql);
+await db.exec(sql); // must be re-runnable
+console.log("schema ran twice OK");
+
+async function asRole(role, sub, headers, fn) {
+  await db.exec(`set role ${role}; select set_config('request.jwt.claim.sub','${sub||""}',false); select set_config('request.headers','${headers||"{}"}',false);`);
+  try { return await fn(); } finally { await db.exec("reset role"); }
+}
+const q = (s, p) => db.query(s, p);
+let pass = 0, fail = 0;
+const ok = (n, c) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL ") + n); };
+async function throws(n, f, needle) { try { await f(); ok(n + " (should have failed)", false); } catch (e) { ok(n + " -> " + e.message.slice(0,60), needle ? e.message.includes(needle) : true); } }
+
+// 1 anonymous submit with private contact
+const hdr = '{"cf-connecting-ip":"1.2.3.4"}';
+const id = await asRole("anon", "", hdr, async () => (await q("select public.submit_report(37.2,-107.9,'pothole','moderate','East Animas Road (CR 250)','Jake','jake@example.com') as id")).rows[0].id);
+ok("anon can submit a report", !!id);
+// 2 anon sees it, without contact fields
+const pub = await asRole("anon", "", hdr, async () => (await q("select * from public.public_reports()")).rows);
+ok("anon sees the pin", pub.length === 1 && pub[0].defect === "pothole");
+ok("public rows have no contact or ip", !("contact" in pub[0]) && !("ip_hash" in pub[0]) && !("hidden" in pub[0]));
+// 3 anon cannot read tables directly
+await throws("anon cannot read reports table", () => asRole("anon","",hdr,()=>q("select * from public.reports")), "permission denied");
+await throws("anon cannot read contacts table", () => asRole("anon","",hdr,()=>q("select * from public.report_contacts")), "permission denied");
+await throws("anon cannot update reports", () => asRole("anon","",hdr,()=>q("update public.reports set status='fixed'")), "permission denied");
+await throws("anon cannot delete reports", () => asRole("anon","",hdr,()=>q("delete from public.reports")), "permission denied");
+await throws("anon cannot insert directly", () => asRole("anon","",hdr,()=>q("insert into public.reports(lat,lng,defect,severity) values (37.2,-107.9,'pothole','minor')")), "permission denied");
+// 4 validation
+await throws("bad defect rejected", () => asRole("anon","",'{"cf-connecting-ip":"9.9.9.1"}',()=>q("select public.submit_report(37.2,-107.9,'<script>','minor')")), "check constraint");
+await throws("out-of-area rejected", () => asRole("anon","",'{"cf-connecting-ip":"9.9.9.2"}',()=>q("select public.submit_report(40.0,-105.0,'pothole','minor')")), "check constraint");
+await throws("bad contact rejected", () => asRole("anon","",'{"cf-connecting-ip":"9.9.9.3"}',()=>q("select public.submit_report(37.2,-107.9,'pothole','minor',null,null,'hello there')")), "check constraint");
+const okPhone = await asRole("anon","",'{"cf-connecting-ip":"9.9.9.4"}',async()=> (await q("select public.submit_report(37.2,-107.9,'cracking','minor',null,null,'(970) 555-0100') as id")).rows[0].id);
+ok("phone number accepted", !!okPhone);
+// 5 rate limit: 5 per ip per 10 minutes (1 already used by 1.2.3.4)
+for (let i = 0; i < 4; i++) await asRole("anon","",hdr,()=>q("select public.submit_report(37.2,-107.9,'flooding','minor')"));
+await throws("6th report from one IP is rate limited", () => asRole("anon","",hdr,()=>q("select public.submit_report(37.2,-107.9,'flooding','minor')")), "rate_limit");
+// 6 non-admin signed-in user sees nothing
+const stranger = (await q("insert into auth.users(email) values ('stranger@x.com') returning id")).rows[0].id;
+const sr = await asRole("authenticated", stranger, "{}", async () => (await q("select id from public.reports")).rows);
+ok("signed-in non-admin sees no rows", sr.length === 0);
+await throws("signed-in non-admin cannot read contacts", async()=>{ const r=await asRole("authenticated", stranger,"{}",async()=>(await q("select * from public.report_contacts")).rows); if(r.length===0) throw new Error("permission denied (empty)"); }, "permission denied");
+// 7 admin
+const admin = (await q("insert into auth.users(email) values ('admin@x.com') returning id")).rows[0].id;
+await q("insert into public.admins(user_id) values ($1)", [admin]);
+const ar = await asRole("authenticated", admin, "{}", async () => (await q("select r.id, r.status, c.contact from public.reports r left join public.report_contacts c on c.report_id=r.id order by r.created_at")).rows);
+ok("admin sees reports and contact", ar.length >= 6 && ar.some(r => r.contact === "jake@example.com"));
+await throws("admin cannot read ip_hash", () => asRole("authenticated", admin, "{}", () => q("select ip_hash from public.reports")), "permission denied");
+await asRole("authenticated", admin, "{}", async () => { await q("update public.reports set status='fixed', hidden=true where id=$1", [id]); });
+const pub2 = await asRole("anon","",hdr,async()=>(await q("select id from public.public_reports()")).rows);
+ok("hidden report disappears from public list", !pub2.some(r => r.id === id));
+await asRole("authenticated", admin, "{}", async () => { await q("delete from public.reports where id=$1", [id]); });
+const left = await q("select count(*)::int n from public.report_contacts where report_id=$1", [id]);
+ok("deleting a report removes its contact row", left.rows[0].n === 0);
+await throws("admin cannot change lat/lng", () => asRole("authenticated", admin, "{}", () => q("update public.reports set lat=37.1")), "permission denied");
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

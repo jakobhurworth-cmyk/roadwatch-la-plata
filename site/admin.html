@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>RoadWatch La Plata: Admin</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#F6F4EE;color:#1B1B1B}
+header{background:#0E5A3A;color:#fff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header h1{margin:0;font-size:18px}
+main{padding:16px 20px 40px;max-width:1200px;margin:0 auto}
+button,select,input{font-family:inherit;font-size:15px}
+button{min-height:40px;padding:0 14px;border-radius:10px;border:2px solid #0E5A3A;background:#fff;color:#0E5A3A;font-weight:600;cursor:pointer}
+button.primary{background:#F7B500;border-color:#F7B500;color:#1A1A1A}
+button.danger{border-color:#A61B1B;color:#A61B1B}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #1D6FB8;outline-offset:2px}
+.card{background:#fff;border:2px solid #DDD9CE;border-radius:14px;padding:18px;max-width:420px;margin:40px auto}
+.card label{display:block;font-weight:600;margin:12px 0 4px}
+.card input{width:100%;min-height:44px;padding:8px 10px;border:2px solid #CFCBC0;border-radius:10px}
+.msg{color:#A61B1B;font-weight:600;min-height:20px;margin-top:10px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.bar select{min-height:40px;border:2px solid #CFCBC0;border-radius:10px;padding:0 8px;background:#fff}
+.tablewrap{overflow-x:auto;background:#fff;border:2px solid #DDD9CE;border-radius:14px}
+table{border-collapse:collapse;width:100%;min-width:900px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #EEE9DD;font-size:14px;vertical-align:top}
+th{background:#FAF8F2;font-size:13px;color:#4A4A4A}
+tr.hid td{opacity:.55}
+td .acts{display:flex;gap:6px;flex-wrap:wrap}
+td a{color:#0E5A3A;font-weight:600}
+.note{font-size:14px;color:#4A4A4A;margin:0 0 12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>RoadWatch La Plata: Admin</h1>
+  <div><span id="who"></span> <button id="btn-signout" hidden>Sign out</button></div>
+</header>
+<main>
+  <div id="setup" class="card" hidden>
+    <h2 style="margin-top:0">Not connected yet</h2>
+    <p>This page needs the site to be connected to Supabase. Add your Project URL and anon key to <code>js/config.js</code>, then reload.</p>
+  </div>
+
+  <div id="login" class="card" hidden>
+    <h2 style="margin-top:0">Admin sign in</h2>
+    <form id="login-form">
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <div class="msg" id="login-msg" role="alert"></div>
+      <button class="primary" type="submit" style="margin-top:8px;width:100%;min-height:46px">Sign in</button>
+    </form>
+  </div>
+
+  <div id="panel" hidden>
+    <p class="note">Contact details are private: only you and other admins can see them here. Hiding a report removes its pin from the public map without deleting it.</p>
+    <div class="bar">
+      <label>Show <select id="f-status"><option value="all">All statuses</option><option value="reported">Reported</option><option value="reviewed">Under review</option><option value="fixed">Fixed</option></select></label>
+      <label><select id="f-hidden"><option value="all">Hidden and visible</option><option value="visible">Visible only</option><option value="hidden">Hidden only</option></select></label>
+      <button id="btn-refresh">Refresh</button>
+      <button id="btn-csv">Copy as CSV</button>
+      <span id="count" class="note" style="margin:0"></span>
+    </div>
+    <div class="msg" id="panel-msg" role="alert"></div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Date</th><th>Problem</th><th>How bad</th><th>Road</th><th>Location</th><th>Contact (private)</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<script src="vendor/supabase.js"></script>
+<script src="js/config.js"></script>
+<script src="js/defects.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>RoadWatch La Plata</title>
+<meta name="description" content="Report road problems in La Plata County, Colorado, and see what neighbors have already reported.">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div id="mapwrap">
+  <div id="map" role="application" aria-label="Map of La Plata County road reports"></div>
+  <div id="crosshair" hidden>
+    <svg width="56" height="56" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C7.6 2 4 5.5 4 9.9 4 15.5 12 22 12 22s8-6.5 8-12.1C20 5.5 16.4 2 12 2z" fill="#F7B500" stroke="#1A1A1A" stroke-width="1.4"/><circle cx="12" cy="10" r="3" fill="#1A1A1A"/></svg>
+  </div>
+</div>
+
+<header id="topbar">
+  <h1>RoadWatch La Plata</h1>
+  <p>Spot it. Pin it. Report it.</p>
+</header>
+<div id="banner" hidden></div>
+
+<section id="sheet-home" class="sheet" aria-label="Report a problem">
+  <h2>Seen a road problem?</h2>
+  <p>Tap a pin to see what has already been reported, so we don't double up. It takes about 30 seconds to add a new one. No account needed.</p>
+  <div class="legend" aria-label="Pin shapes">
+    <span id="lg-minor"></span><span id="lg-moderate"></span><span id="lg-dangerous"></span>
+  </div>
+  <button id="btn-report" class="btn btn-primary">Report a problem</button>
+  <p class="small"><span id="count">Loading reports…</span> Not for emergencies: if a hazard is in the road right now, call 911.</p>
+  <details class="about">
+    <summary>About this site</summary>
+    <p>RoadWatch La Plata is a community project. It is not run by La Plata County or CDOT, and reports are not guaranteed a response.</p>
+    <p>To contact the county directly, use the <a href="https://www.lpcgov.org/departments/road_and_bridge/repair_request_form.php" target="_blank" rel="noopener">County Road and Bridge repair request form</a>. County, city, and state roads have different owners.</p>
+    <p>Map data &copy; OpenStreetMap contributors.</p>
+  </details>
+</section>
+
+<section id="sheet-place" class="sheet" hidden aria-label="Place the pin">
+  <button id="btn-cancel" class="btn-back" type="button">Cancel</button>
+  <div class="step">Step 1 of 3</div>
+  <h2>Where is the problem?</h2>
+  <p>Drag the map so the pin is on the spot.</p>
+  <div id="road-line" aria-live="polite">Looking up the nearest road…</div>
+  <div id="place-msg" role="alert"></div>
+  <button id="btn-locate" class="btn btn-secondary">Use my location</button>
+  <button id="btn-confirm" class="btn btn-primary">Confirm this spot</button>
+</section>
+
+<section id="screen-defect" class="screen" hidden aria-label="Choose the problem">
+  <div class="screen-head">
+    <button class="btn-back" id="back-to-place">Back</button>
+    <div class="step">Step 2 of 3</div>
+    <h2>What is the problem?</h2>
+  </div>
+  <div class="screen-body" id="defect-list"></div>
+</section>
+
+<section id="screen-severity" class="screen" hidden aria-label="Choose how bad it is">
+  <div class="screen-head">
+    <button class="btn-back" id="back-to-defect">Back</button>
+    <div class="step">Step 3 of 3</div>
+    <h2>How bad is it?</h2>
+    <p>Reporting: <b id="sev-defect"></b></p>
+  </div>
+  <div class="screen-body">
+    <div id="sev-list" style="margin-top:12px"></div>
+    <details class="contact" id="contact-details">
+      <summary>Want a follow-up? Add your contact info (optional)</summary>
+      <label for="c-name">Name</label>
+      <input id="c-name" type="text" maxlength="80" autocomplete="name">
+      <label for="c-contact">Email or phone</label>
+      <input id="c-contact" type="text" maxlength="120" autocomplete="email">
+      <p class="small">Kept private. It is never shown on the map or to other visitors. Only site administrators can see it.</p>
+    </details>
+    <div class="hp" aria-hidden="true"><label>Website <input id="hp-website" type="text" tabindex="-1" autocomplete="off"></label></div>
+  </div>
+  <div class="foot"><div class="foot-inner">
+    <p id="submit-msg" role="alert"></p>
+    <button id="btn-submit" class="btn btn-primary" disabled>Submit report</button>
+  </div></div>
+</section>
+
+<section id="screen-done" class="screen" hidden aria-label="Report received">
+  <div class="inner">
+    <svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true"><circle cx="44" cy="44" r="40" fill="#0E5A3A"/><path d="M26 45 L39 58 L63 32" stroke="#fff" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <h2>Thanks, report received</h2>
+    <p class="lead" id="done-lead">Your report is now on the map for everyone to see.</p>
+    <div class="summary">
+      <div>Problem: <b id="d-defect"></b></div>
+      <div>How bad: <b id="d-sev"></b></div>
+      <div>Near: <b id="d-road"></b></div>
+    </div>
+    <div class="spacer"></div>
+    <button id="btn-another" class="btn btn-primary">Report another problem</button>
+    <button id="btn-home" class="btn btn-secondary">Back to the map</button>
+  </div>
+</section>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="js/config.js"></script>
+<script src="js/defects.js"></script>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
