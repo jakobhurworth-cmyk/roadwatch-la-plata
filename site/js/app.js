@@ -292,7 +292,7 @@
         if (seq !== lookupSeq) return;
         draft.road = label;
         line.textContent = "";
-        line.appendChild(document.createTextNode(label ? "Nearest road: " : "No named road found nearby. You can still report."));
+        line.appendChild(document.createTextNode(label ? "Nearest road: " : "No named road nearby? You can still report."));
         if (label) {
           line.appendChild(el("b", null, label));
           const own = RW.owner(label, c.lat, c.lng);
