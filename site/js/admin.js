@@ -2,7 +2,7 @@
   "use strict";
   const $ = function (s) { return document.querySelector(s); };
   const cfg = window.RW_CONFIG || {};
-  const COLS = "id,created_at,lat,lng,defect,severity,road_name,status,hidden,report_contacts(contact_name,contact)";
+  const COLS = "id,created_at,lat,lng,defect,severity,road_name,status,hidden,confirmations,report_contacts(contact_name,contact)";
   let client = null, rows = [];
 
   function el(tag, text, cls) {
@@ -84,6 +84,7 @@
       tr.appendChild(el("td", RW.defectLabel(r.defect)));
       tr.appendChild(el("td", RW.severity(r.severity).label));
       tr.appendChild(el("td", r.road_name || ""));
+      tr.appendChild(el("td", String(r.confirmations || 0)));
       const loc = el("td");
       const a = el("a", r.lat.toFixed(5) + ", " + r.lng.toFixed(5));
       a.href = "https://www.openstreetmap.org/?mlat=" + encodeURIComponent(r.lat) + "&mlon=" + encodeURIComponent(r.lng) + "#map=17/" + encodeURIComponent(r.lat) + "/" + encodeURIComponent(r.lng);
@@ -116,9 +117,9 @@
     return '"' + s.replace(/"/g, '""') + '"';
   }
   async function copyCsv() {
-    const head = ["created_at", "problem", "severity", "road", "lat", "lng", "status", "hidden", "contact"];
+    const head = ["created_at", "problem", "severity", "road", "me_too", "lat", "lng", "status", "hidden", "contact"];
     const lines = [head.join(",")].concat(filtered().map(function (r) {
-      return [r.created_at, RW.defectLabel(r.defect), r.severity, r.road_name, r.lat, r.lng, r.status, r.hidden, contactOf(r)].map(csvCell).join(",");
+      return [r.created_at, RW.defectLabel(r.defect), r.severity, r.road_name, r.confirmations || 0, r.lat, r.lng, r.status, r.hidden, contactOf(r)].map(csvCell).join(",");
     }));
     try { await navigator.clipboard.writeText(lines.join("\n")); msg(""); $("#count").textContent = "CSV copied to the clipboard."; }
     catch (e) { msg("Couldn't copy. Your browser blocked clipboard access."); }

@@ -19,6 +19,14 @@ window.RW = window.RW || {};
     if (m.indexOf("check constraint") !== -1 || m.indexOf("violates") !== -1) return "That report didn't pass our checks. Please review it and try again.";
     return "Couldn't send your report. Please check your connection and try again.";
   }
+  function friendlyConfirm(err) {
+    const m = (err && (err.message || err.details || "")) + "";
+    if (m.indexOf("own_report") !== -1) return "You reported this one, so you're already counted.";
+    if (m.indexOf("already_fixed") !== -1) return "This was marked fixed. If it's back, please report it again.";
+    if (m.indexOf("not_found") !== -1) return "This report is no longer on the map.";
+    if (m.indexOf("rate_limit") !== -1) return "Too many taps from this connection. Please try again in a few minutes.";
+    return "Couldn't send that. Please check your connection and try again.";
+  }
 
   function readDemo() {
     try { return JSON.parse(localStorage.getItem(DEMO_KEY) || "[]"); } catch (e) { return []; }
@@ -49,7 +57,8 @@ window.RW = window.RW || {};
           lat: report.lat, lng: report.lng,
           defect: report.defect, severity: report.severity,
           road_name: report.road_name || null,
-          status: "reported"
+          status: "reported",
+          confirmations: 0
         };
         rows.push(row);
         writeDemo(rows);
@@ -75,8 +84,29 @@ window.RW = window.RW || {};
         lat: report.lat, lng: report.lng,
         defect: report.defect, severity: report.severity,
         road_name: report.road_name || null,
-        status: "reported"
+        status: "reported",
+        confirmations: 0
       };
+    },
+
+    // "Me too": adds one confirmation to a report. Returns the new count.
+    confirm: async function (id) {
+      if (!live) {
+        const rows = readDemo();
+        const row = rows.find(function (r) { return r.id === id; });
+        if (!row) throw new Error(friendlyConfirm({ message: "not_found" }));
+        if (row.status === "fixed") throw new Error(friendlyConfirm({ message: "already_fixed" }));
+        row.confirmations = (row.confirmations || 0) + 1;
+        writeDemo(rows);
+        return row.confirmations;
+      }
+      const res = await client.rpc("confirm_report", { p_id: id });
+      if (res.error) {
+        const e = new Error(friendlyConfirm(res.error));
+        e.raw = res.error;
+        throw e;
+      }
+      return typeof res.data === "number" ? res.data : 0;
     }
   };
 })();

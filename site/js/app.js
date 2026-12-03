@@ -58,8 +58,23 @@
       html: svg, iconSize: [34, 34], iconAnchor: [17, 32], popupAnchor: [0, -28]
     });
   }
+  // Remember, in this browser, which reports you sent or already said "Me too" to.
+  function idList(key) {
+    try { const v = JSON.parse(localStorage.getItem(key) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+  }
+  function rememberId(key, id) {
+    try { const v = idList(key); if (v.indexOf(id) === -1) { v.push(id); localStorage.setItem(key, JSON.stringify(v.slice(-500))); } } catch (e) { /* storage unavailable */ }
+  }
+  const MINE = "rw_mine_v1", CONFIRMED = "rw_confirmed_v1";
+  function peopleText(r) {
+    const n = 1 + (r.confirmations || 0);
+    return n === 1 ? "1 person" : n + " people";
+  }
+
   function popupFor(r) {
     const box = el("div", "rw-pop");
+    // Keep taps inside the popup from reaching the map (which would close it).
+    L.DomEvent.disableClickPropagation(box);
     box.appendChild(el("div", "ttl", RW.defectLabel(r.defect)));
     const sev = RW.severity(r.severity);
     const rows = [
@@ -74,12 +89,55 @@
       row.appendChild(el("b", null, p[1]));
       box.appendChild(row);
     });
+    const seen = el("div", "row");
+    seen.appendChild(document.createTextNode("Seen by: "));
+    const seenN = el("b", null, peopleText(r));
+    seen.appendChild(seenN);
+    box.appendChild(seen);
+
+    if (r.status === "fixed") return box;
+    const note = el("div", "metoo-note");
+    note.setAttribute("role", "status");
+    if (idList(MINE).indexOf(r.id) !== -1) {
+      note.textContent = "You reported this one.";
+      box.appendChild(note);
+      return box;
+    }
+    if (idList(CONFIRMED).indexOf(r.id) !== -1) {
+      note.textContent = "Thanks, you said you've seen this too.";
+      box.appendChild(note);
+      return box;
+    }
+    const btn = el("button", "metoo", "Me too: I've seen this");
+    btn.type = "button";
+    btn.addEventListener("click", async function (ev) {
+      ev.stopPropagation(); // the map would otherwise treat this tap as a map tap and close the popup
+      btn.disabled = true; btn.textContent = "Sending…"; note.textContent = "";
+      try {
+        r.confirmations = await RW.data.confirm(r.id);
+        rememberId(CONFIRMED, r.id);
+        seenN.textContent = peopleText(r);
+        btn.hidden = true;
+        note.textContent = "Thanks! You've been counted, so there's no need to report it again.";
+      } catch (e) {
+        note.textContent = e.message || "Couldn't send that. Please try again.";
+        if (/already counted|no longer on the map|marked fixed/.test(note.textContent)) btn.hidden = true;
+        else { btn.disabled = false; btn.textContent = "Me too: I've seen this"; }
+      }
+    });
+    box.appendChild(btn);
+    box.appendChild(note);
     return box;
   }
   function addMarker(r) {
     if (typeof r.lat !== "number" || typeof r.lng !== "number") return;
     L.marker([r.lat, r.lng], { icon: pinIcon(r.severity, r.status), title: RW.defectLabel(r.defect), keyboard: true })
-      .bindPopup(popupFor(r))
+      .bindPopup(popupFor(r), {
+        // Leave room for the title bar at the top. (The bottom panel is
+        // tucked away while a popup is open; see init.)
+        autoPanPaddingTopLeft: [16, 150],
+        autoPanPaddingBottomRight: [16, 16]
+      })
       .addTo(layer);
   }
   function renderCount() {
@@ -289,6 +347,7 @@
         defect: draft.defect, severity: draft.sev, road_name: draft.road,
         contact_name: name, contact: contact
       });
+      rememberId(MINE, row.id);
       reports.push(row); addMarker(row); renderCount();
       $("#d-defect").textContent = RW.defectLabel(draft.defect);
       $("#d-sev").textContent = RW.severity(draft.sev).label;
@@ -306,6 +365,56 @@
     }
   }
 
+  // ---------- home panel slider ----------
+  // The home panel can slide down to just its title and the Report button,
+  // to show more of the map: tap the handle, or drag the top of the panel.
+  function setSheetCollapsed(collapsed) {
+    const s = $("#sheet-home");
+    s.classList.toggle("collapsed", collapsed);
+    s.querySelectorAll(".sheet-more").forEach(function (m) {
+      if (collapsed) m.setAttribute("inert", ""); else m.removeAttribute("inert");
+    });
+    const t = $("#sheet-toggle");
+    t.setAttribute("aria-expanded", String(!collapsed));
+    t.setAttribute("aria-label", collapsed ? "Show details" : "Hide details to see more of the map");
+  }
+  function initSheetSlider() {
+    const sheet = $("#sheet-home"), grab = $("#sheet-grab"), toggle = $("#sheet-toggle");
+    let startY = null, dy = 0, dragged = false;
+    toggle.addEventListener("click", function () {
+      if (dragged) { dragged = false; return; } // the drag already decided
+      setSheetCollapsed(!sheet.classList.contains("collapsed"));
+    });
+    grab.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      startY = e.clientY; dy = 0; dragged = false;
+      try { grab.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+      sheet.classList.add("dragging");
+    });
+    grab.addEventListener("pointermove", function (e) {
+      if (startY == null) return;
+      dy = e.clientY - startY;
+      if (Math.abs(dy) > 6) dragged = true;
+      const collapsed = sheet.classList.contains("collapsed");
+      // Follow the finger downward when open; resist a little when pulling up.
+      const shift = collapsed ? Math.min(0, dy) * 0.3 : Math.max(0, dy);
+      sheet.style.transform = shift ? "translateY(" + shift + "px)" : "";
+    });
+    function end() {
+      if (startY == null) return;
+      sheet.classList.remove("dragging");
+      sheet.style.transform = "";
+      if (dy > 40) setSheetCollapsed(true);
+      else if (dy < -30) setSheetCollapsed(false);
+      startY = null;
+      // A drag ends with a click on the handle in some browsers; let the click
+      // handler skip it. Clear the flag shortly in case no click follows.
+      if (dragged) setTimeout(function () { dragged = false; }, 350);
+    }
+    grab.addEventListener("pointerup", end);
+    grab.addEventListener("pointercancel", end);
+  }
+
   // ---------- init ----------
   function init() {
     map = L.map("map", {
@@ -320,6 +429,13 @@
     }).addTo(map);
     layer = L.layerGroup().addTo(map);
     map.on("moveend", function () { if (view === "sheet-place") updatePlace(); });
+    // On the home view, tuck the bottom panel away while a pin's popup is open,
+    // so the popup (and its Me too button) isn't hidden behind it.
+    map.on("popupopen", function () { if (view === "sheet-home") $("#sheet-home").hidden = true; });
+    map.on("popupclose", function () { if (view === "sheet-home") $("#sheet-home").hidden = false; });
+    // Slide the home panel down when someone starts moving the map.
+    map.on("dragstart", function () { if (view === "sheet-home") setSheetCollapsed(true); });
+    initSheetSlider();
 
     RW.SEVERITY.forEach(function (s) {
       const n = $("#lg-" + s.id);

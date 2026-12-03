@@ -7,7 +7,7 @@
 <title>RoadWatch La Plata</title>
 <meta name="description" content="Report road problems in La Plata County, Colorado, and see what neighbors have already reported.">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=3">
 </head>
 <body>
 
@@ -25,12 +25,18 @@
 <div id="banner" hidden></div>
 
 <section id="sheet-home" class="sheet" aria-label="Report a problem">
-  <h2>Seen a road problem?</h2>
-  <p>Tap a pin to see what has already been reported, so we don't double up. It takes about 30 seconds to add a new one. No account needed.</p>
-  <div class="legend" aria-label="Pin shapes">
-    <span id="lg-minor"></span><span id="lg-moderate"></span><span id="lg-dangerous"></span>
+  <div class="sheet-grab" id="sheet-grab">
+    <button id="sheet-toggle" class="sheet-handle" type="button" aria-expanded="true" aria-controls="sheet-more-1 sheet-more-2" aria-label="Hide details to see more of the map"><span></span></button>
+    <h2>See a road problem?</h2>
   </div>
+  <div class="sheet-more" id="sheet-more-1"><div>
+    <p>Tap a pin to see what has already been reported, so we don't double up. It takes about 30 seconds to add a new one. No account needed.</p>
+    <div class="legend" aria-label="Pin shapes">
+      <span id="lg-minor"></span><span id="lg-moderate"></span><span id="lg-dangerous"></span>
+    </div>
+  </div></div>
   <button id="btn-report" class="btn btn-primary">Report a problem</button>
+  <div class="sheet-more" id="sheet-more-2"><div>
   <p class="small"><span id="count">Loading reports…</span> Not for emergencies: if a hazard is in the road right now, call 911.</p>
   <details class="about">
     <summary>About this site</summary>
@@ -38,6 +44,7 @@
     <p>To contact the county directly, use the <a href="https://www.lpcgov.org/departments/road_and_bridge/repair_request_form.php" target="_blank" rel="noopener">County Road and Bridge repair request form</a>. County, city, and state roads have different owners.</p>
     <p>Map data &copy; OpenStreetMap contributors.</p>
   </details>
+  </div></div>
 </section>
 
 <section id="sheet-place" class="sheet" hidden aria-label="Place the pin">
@@ -104,9 +111,9 @@
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/config.js"></script>
-<script src="js/defects.js"></script>
-<script src="js/data.js"></script>
-<!-- Bump ?v= when app.js changes, so browsers fetch the new copy instead of an old saved one. -->
-<script src="js/app.js?v=2"></script>
+<script src="js/defects.js?v=3"></script>
+<script src="js/data.js?v=3"></script>
+<!-- Bump ?v= when style.css, data.js or app.js change, so browsers fetch the new copy instead of an old saved one. -->
+<script src="js/app.js?v=3"></script>
 </body>
 </html>

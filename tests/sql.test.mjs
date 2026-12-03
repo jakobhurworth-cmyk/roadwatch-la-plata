@@ -41,6 +41,20 @@ await throws("anon cannot insert directly", () => asRole("anon","",hdr,()=>q("in
 await throws("bad defect rejected", () => asRole("anon","",'{"cf-connecting-ip":"9.9.9.1"}',()=>q("select public.submit_report(37.2,-107.9,'<script>','minor')")), "check constraint");
 await throws("out-of-area rejected", () => asRole("anon","",'{"cf-connecting-ip":"9.9.9.2"}',()=>q("select public.submit_report(40.0,-105.0,'pothole','minor')")), "check constraint");
 await throws("bad contact rejected", () => asRole("anon","",'{"cf-connecting-ip":"9.9.9.3"}',()=>q("select public.submit_report(37.2,-107.9,'pothole','minor',null,null,'hello there')")), "check constraint");
+// the site's problem list and the database's allowed list must match
+{
+  const vm = await import("node:vm");
+  const ctx = {}; ctx.window = ctx; vm.createContext(ctx);
+  vm.runInContext(readFileSync(new URL("../site/js/defects.js", import.meta.url), "utf8"), ctx);
+  const siteIds = ctx.RW.DEFECTS.flatMap(g => g.items.map(d => d.id)).sort();
+  const def = (await q("select pg_get_constraintdef(oid) d from pg_constraint where conname='reports_defect_check'")).rows[0].d;
+  const dbIds = [...def.matchAll(/'([a-z_]+)'/g)].map(m => m[1]).sort();
+  ok(`site and database problem lists match (${siteIds.length})`, JSON.stringify(siteIds) === JSON.stringify(dbIds));
+  for (const d of ["dust", "ruts_soft", "dead_animal", "signal_out", "brush_sightline"]) {
+    const nid = await asRole("anon","",`{"cf-connecting-ip":"8.8.8.${d.length}"}`,async()=> (await q("select public.submit_report(37.2,-107.9,$1,'minor') as id", [d])).rows[0].id);
+    ok("new problem accepted: " + d, !!nid);
+  }
+}
 const okPhone = await asRole("anon","",'{"cf-connecting-ip":"9.9.9.4"}',async()=> (await q("select public.submit_report(37.2,-107.9,'cracking','minor',null,null,'(970) 555-0100') as id")).rows[0].id);
 ok("phone number accepted", !!okPhone);
 // 5 rate limit: 5 per ip per 10 minutes (1 already used by 1.2.3.4)
@@ -64,5 +78,30 @@ await asRole("authenticated", admin, "{}", async () => { await q("delete from pu
 const left = await q("select count(*)::int n from public.report_contacts where report_id=$1", [id]);
 ok("deleting a report removes its contact row", left.rows[0].n === 0);
 await throws("admin cannot change lat/lng", () => asRole("authenticated", admin, "{}", () => q("update public.reports set lat=37.1")), "permission denied");
+// 8 "Me too" confirmations (okPhone was submitted from 9.9.9.4)
+const confirm = (ip, rid) => asRole("anon", "", `{"cf-connecting-ip":"${ip}"}`, async () => (await q("select public.confirm_report($1) as n", [rid])).rows[0].n);
+ok("me too: first confirmation counts", (await confirm("5.5.5.1", okPhone)) === 1);
+ok("me too: same connection doesn't count twice", (await confirm("5.5.5.1", okPhone)) === 1);
+ok("me too: another connection counts", (await confirm("5.5.5.2", okPhone)) === 2);
+const pub3 = await asRole("anon","",hdr,async()=>(await q("select id, confirmations from public.public_reports()")).rows);
+ok("me too: public list shows the count", pub3.find(r => r.id === okPhone).confirmations === 2);
+await throws("me too: can't confirm your own report", () => confirm("9.9.9.4", okPhone), "own_report");
+await throws("me too: unknown report rejected", () => confirm("5.5.5.1", "00000000-0000-0000-0000-000000000000"), "not_found");
+const [hidId, fixId] = (await q("select id from public.reports where defect='flooding' order by created_at limit 2")).rows.map(r => r.id);
+await asRole("authenticated", admin, "{}", async () => { await q("update public.reports set hidden=true where id=$1", [hidId]); await q("update public.reports set status='fixed' where id=$1", [fixId]); });
+await throws("me too: hidden report rejected", () => confirm("5.5.5.1", hidId), "not_found");
+await throws("me too: fixed report rejected", () => confirm("5.5.5.1", fixId), "already_fixed");
+await throws("anon cannot read confirmations table", () => asRole("anon","",hdr,()=>q("select * from public.report_confirmations")), "permission denied");
+await throws("anon cannot add confirmations directly", () => asRole("anon","",hdr,()=>q("insert into public.report_confirmations(report_id, ip_hash) values ($1,'x')", [okPhone])), "permission denied");
+await throws("anon cannot set the count directly", () => asRole("anon","",hdr,()=>q("update public.reports set confirmations=999")), "permission denied");
+const adminSees = await asRole("authenticated", admin, "{}", async () => (await q("select confirmations from public.reports where id=$1", [okPhone])).rows[0]);
+ok("admin sees the count", adminSees && adminSees.confirmations === 2);
+await throws("admin cannot change the count", () => asRole("authenticated", admin, "{}", () => q("update public.reports set confirmations=999 where id=$1", [okPhone])), "permission denied");
+const many = (await q("insert into public.reports(lat,lng,defect,severity) select 37.2,-107.9,'pothole','minor' from generate_series(1,21) returning id")).rows.map(r => r.id);
+for (let i = 0; i < 20; i++) await confirm("6.6.6.6", many[i]);
+await throws("me too: 21st confirmation in 10 minutes is rate limited", () => confirm("6.6.6.6", many[20]), "rate_limit");
+await asRole("authenticated", admin, "{}", async () => { await q("delete from public.reports where id=$1", [okPhone]); });
+const leftConf = await q("select count(*)::int n from public.report_confirmations where report_id=$1", [okPhone]);
+ok("deleting a report removes its confirmations", leftConf.rows[0].n === 0);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

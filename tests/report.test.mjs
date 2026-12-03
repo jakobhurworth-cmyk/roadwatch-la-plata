@@ -23,7 +23,7 @@ const rows = [
   { id: 1, created_at: ago(2), lat: 37.3, lng: -107.85, defect: "pothole", severity: "minor", road_name: "CR 250", status: "reported", hidden: false, report_contacts: { contact_name: "Pat", contact: "pat@example.com" } },
   { id: 2, created_at: ago(5), lat: 37.31, lng: -107.84, defect: "pothole", severity: "dangerous", road_name: "CR 250", status: "reviewed", hidden: false },
   { id: 3, created_at: ago(40), lat: 37.2, lng: -107.9, defect: "washout", severity: "moderate", road_name: "US 550", status: "reported", hidden: false },
-  { id: 4, created_at: ago(1), lat: 37.2, lng: -107.9, defect: "rockfall", severity: "dangerous", road_name: null, status: "reported", hidden: false },
+  { id: 4, created_at: ago(1), lat: 37.2, lng: -107.9, defect: "rockfall", severity: "dangerous", road_name: null, status: "reported", hidden: false, confirmations: 3 },
   { id: 5, created_at: ago(3), lat: 37.2, lng: -107.9, defect: "pothole", severity: "dangerous", road_name: "CR 250", status: "fixed", hidden: false },
   { id: 6, created_at: ago(3), lat: 37.2, lng: -107.9, defect: "other", severity: "dangerous", road_name: "Spam Rd", status: "reported", hidden: true }
 ];
@@ -51,6 +51,10 @@ check("email has counts", txt.includes("4 reports: 2 dangerous right now, 1 mode
 check("email lists dangerous with map link", txt.includes("Pothole on CR 250") && txt.includes("openstreetmap.org/?mlat=37.31"));
 check("email never includes contact info", !txt.includes("pat@example.com") && !txt.includes("Pat"));
 check("email has disclaimer", txt.includes("not run by La Plata County or CDOT"));
+
+check("most-confirmed dangerous report listed first", s.list[0].id === 4);
+check("confirmations totalled", s.confirmations === 3);
+check("email shows seen-by count", txt.includes("seen by 4 people") && txt.includes('3 "me too"s'));
 
 const empty = RW.countyReport.summarize([], { range: "7", includeFixed: false, now });
 check("empty list works", empty.total === 0 && empty.byRoad.length === 0 && empty.oldestDays === 0);

@@ -29,13 +29,14 @@ window.RW = window.RW || {};
       return true;
     }).sort(function (a, b) {
       return (SEV_ORDER[a.severity] - SEV_ORDER[b.severity]) ||
+        ((b.confirmations || 0) - (a.confirmations || 0)) ||
         roadOf(a).localeCompare(roadOf(b)) ||
         (new Date(a.created_at) - new Date(b.created_at));
     });
 
     const bySeverity = { dangerous: 0, moderate: 0, minor: 0 };
     const defects = {}, roads = {};
-    let fixed = 0;
+    let fixed = 0, confirmations = 0;
     list.forEach(function (r) {
       if (r.severity in bySeverity) bySeverity[r.severity]++;
       const d = RW.defectLabel(r.defect);
@@ -45,6 +46,7 @@ window.RW = window.RW || {};
       roads[k].count++;
       if (r.severity === "dangerous") roads[k].dangerous++;
       if (r.status === "fixed") fixed++;
+      confirmations += r.confirmations || 0;
     });
     const byDefect = Object.keys(defects).map(function (k) { return { label: k, count: defects[k] }; })
       .sort(function (a, b) { return b.count - a.count || a.label.localeCompare(b.label); });
@@ -53,9 +55,14 @@ window.RW = window.RW || {};
 
     return {
       now: now, from: from, includeFixed: !!opts.includeFixed, list: list, total: list.length,
-      open: list.length - fixed, fixed: fixed, bySeverity: bySeverity, byDefect: byDefect, byRoad: byRoad,
+      open: list.length - fixed, fixed: fixed, confirmations: confirmations, bySeverity: bySeverity, byDefect: byDefect, byRoad: byRoad,
       oldestDays: list.reduce(function (m, r) { return r.status === "fixed" ? m : Math.max(m, daysOpen(r, now)); }, 0)
     };
+  }
+
+  function seenText(r) {
+    const n = 1 + (r.confirmations || 0);
+    return n > 1 ? ", seen by " + n + " people" : "";
   }
 
   function periodText(s) {
@@ -71,14 +78,15 @@ window.RW = window.RW || {};
     L.push("");
     L.push(plural(s.total, "report") + ": " + s.bySeverity.dangerous + " dangerous right now, " +
       s.bySeverity.moderate + " moderate, " + s.bySeverity.minor + " minor." +
-      (s.includeFixed ? " " + s.fixed + " already marked fixed." : ""));
+      (s.includeFixed ? " " + s.fixed + " already marked fixed." : "") +
+      (s.confirmations ? " Residents added " + plural(s.confirmations, "\"me too\"", "\"me too\"s") + " to existing reports." : ""));
     const danger = s.list.filter(function (r) { return r.severity === "dangerous" && r.status !== "fixed"; });
     if (danger.length) {
       L.push("");
       L.push("Dangerous right now:");
       danger.forEach(function (r) {
         L.push("- " + RW.defectLabel(r.defect) + " on " + roadOf(r) + ", reported " + fmtDate(r.created_at) +
-          " (" + plural(daysOpen(r, s.now), "day") + " ago): " + mapLink(r));
+          " (" + plural(daysOpen(r, s.now), "day") + " ago" + seenText(r) + "): " + mapLink(r));
       });
     }
     if (s.byRoad.length) {
@@ -130,6 +138,7 @@ window.RW = window.RW || {};
     tr.appendChild(el("td", roadOf(r)));
     tr.appendChild(el("td", RW.defectLabel(r.defect)));
     const sv = el("td"); sv.appendChild(sevBadge(r.severity)); tr.appendChild(sv);
+    tr.appendChild(el("td", String(1 + (r.confirmations || 0))));
     tr.appendChild(el("td", RW.STATUS_LABEL[r.status] || r.status));
     tr.appendChild(el("td", r.status === "fixed" ? "–" : String(daysOpen(r, now))));
     const loc = el("td"); const a = el("a", r.lat.toFixed(5) + ", " + r.lng.toFixed(5));
@@ -180,7 +189,7 @@ window.RW = window.RW || {};
 
       doc.appendChild(el("h3", "All reports, most serious first"));
       const wrap = el("div", null, "tscroll");
-      wrap.appendChild(table(["#", "Reported", "Road", "Problem", "How bad", "Status", "Days open", "Location (map link)"],
+      wrap.appendChild(table(["#", "Reported", "Road", "Problem", "How bad", "Seen by", "Status", "Days open", "Location (map link)"],
         s.list.map(function (r, i) { return reportRow(r, i, s.now); })));
       doc.appendChild(wrap);
     }
@@ -188,6 +197,7 @@ window.RW = window.RW || {};
     const foot = el("div", null, "rfoot");
     foot.appendChild(el("p", "About this report: RoadWatch La Plata is a community project. It is not run by La Plata County or CDOT. " +
       "Reports are unverified submissions from residents, who pick from a fixed list of problems. Locations are approximate. " +
+      "\"Seen by\" counts the original reporter plus anyone who tapped \"Me too\" (each internet connection counts once). " +
       "Road ownership (county, city, or state) is not yet identified, so some roads listed may belong to the City of Durango or CDOT. " +
       "Reporter contact details are private and not included."));
     foot.appendChild(el("p", "Live map: " + siteUrl()));
